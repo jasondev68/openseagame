@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Opensea Game</title>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: #1a1a1a;
+            overflow: auto;
+            font-family: Arial, sans-serif;
+        }
+        #gameContainer {
+            width: 100%;
+            max-width: 500px;
+            height: 100%;
+            position: relative;
+            touch-action: none;
+            display: none;
+            justify-content: center;
+            align-items: center;
+        }
+        #gameCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            border: 2px solid #fff;
+        }
+        #ui {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            font-family: 'Press Start 2P', monospace;
+            font-size: 12px;
+            color: #ffffff;
+            padding: 4px 8px;
+            image-rendering: pixelated;
+        }
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.8);
+            padding: 20px;
+            border-radius: 10px;
+            color: #fff;
+            text-align: center;
+            display: none;
+        }
+        #restartBtn {
+            margin-top: 20px;
+            padding: 10px 20px;
+            font-size: 18px;
+            background: #ff4444;
+            border: none;
+            border-radius: 5px;
+            color: #fff;
+            cursor: pointer;
+            min-width: 44px;
+            min-height: 44px;
+        }
+        #restartBtn:hover {
+            background: #ff6666;
+        }
+        #credit {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-family: 'Press Start 2P', monospace;
+            font-size: 12px;
+            color: white;
+            text-align: center;
+            pointer-events: none;
+        }
+        #instructionScreen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.8);
+            padding: 20px;
+            border-radius: 10px;
+            color: #fff;
+            text-align: center;
+            font-family: 'Press Start 2P', monospace;
+            font-size: 14px;
+            max-width: 400px;
+        }
+        #startBtn {
+            margin-top: 20px;
+            padding: 10px 20px;
+            font-size: 18px;
+            background: #5a5a5a;
+            border: none;
+            border-radius: 5px;
+            color: #fff;
+            cursor: pointer;
+            min-width: 44px;
+            min-height: 44px;
+        }
+        #startBtn:hover {
+            background: #e9a20a;
+        }
+    </style>
+</head>
+<body>
+    <div id="instructionScreen">
+        <h2>How to Play</h2>
+        <p>Guide the Astronault through the spikes!</p>
+        <p>Press <strong>Space</strong> or <strong>Tap</strong> to fly.</p>
+        <p>Collect Opensea logo to increase your score.</p>
+        <p>Avoid the red spikes or it's game over!</p>
+        <button id="startBtn">Start</button>
+    </div>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui"></div>
+        <div id="gameOver">
+            <h2>Game Over</h2>
+            <p id="finalScore"></p>
+            <button id="restartBtn">Restart</button>
+        </div>
+    </div>
+    <div id="credit">Created by Jason</div>
+    <audio id="bg-music" loop>
+        <source src="assets/chiptune-medium-boss.mp3" type="audio/mpeg">
+        Your browser does not support the audio element.
+    </audio>
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const ui = document.getElementById('ui');
+        const gameOverScreen = document.getElementById('gameOver');
+        const finalScoreText = document.getElementById('finalScore');
+        const restartBtn = document.getElementById('restartBtn');
+        const instructionScreen = document.getElementById('instructionScreen');
+        const startBtn = document.getElementById('startBtn');
+        const gameContainer = document.getElementById('gameContainer');
+
+        // Handle pixel ratio
+        const dpr = window.devicePixelRatio || 1;
+        let width = Math.min(window.innerWidth, 500);
+        let height = Math.min(window.innerHeight, 1000);
+
+        // Music setup
+        const bgMusic = document.getElementById('bg-music');
+        bgMusic.volume = 0.5;
+        let musicLoaded = false;
+
+        // Check if music loads successfully
+        bgMusic.oncanplaythrough = () => {
+            musicLoaded = true;
+            console.log("Music loaded successfully: chiptune-medium-boss.mp3");
+        };
+        bgMusic.onerror = () => {
+            console.error("Failed to load music: chiptune-medium-boss.mp3. Please check the file path and ensure the file exists.");
+            musicLoaded = false;
+        };
+
+        // Function to play music
+        function playMusic() {
+            if (musicLoaded && gameState === 'playing') {
+                const playPromise = bgMusic.play();
+                if (playPromise !== undefined) {
+                    playPromise.catch(err => {
+                        console.error("Failed to play music:", err);
+                    });
+                }
+            }
+        }
+
+        // Function to stop music
+        function stopMusic() {
+            if (musicLoaded) {
+                bgMusic.pause();
+                bgMusic.currentTime = 0;
+            }
+        }
+
+        // Game state
+        let charactor = {
+            x: width / 2,
+            y: height / 2,
+            radius: 15,
+            velocityY: 0,
+            velocityX: 100,
+            rotation: 0,
+            gravity: 400,
+            lift: -200,
+            facingRight: true
+        };
+        let spikes = [];
+        let boom = [];
+        let particles = [];
+        let score = 0;
+        let gameState = 'stopped';
+        let sideSpikeCount = 2;
+        let lastWallCollision = false;
+        let spikeSpawnDelay = 0;
+        const spikeSpawnDelayTime = 0.5;
+        let collisionGracePeriod = 1; // 1 giây miễn nhiễm va chạm khi bắt đầu
+        let fallingSpikeSpawnDelay = 2; // Thời gian chờ giữa các lần tạo gai rơi (giây)
+        const fallingSpikeSpeed = 100; // Tốc độ rơi của gai
+        let maxFallingSpikes = 1; // Số lượng gai rơi tối đa, tăng theo điểm số
+
+        // Item state
+        let item = null;
+        const itemRadius = 10;
+        const itemSize = 50;
+
+        // Load item image
+        const itemImage = new Image();
+        const logoOpensea = new Image();
+        itemImage.src = 'assets/opensealogo.png';
+        logoOpensea.src = 'assets/osbackground.png';
+        let itemImageLoaded = false;
+
+        // Load charactor image
+        const charactorImage = new Image();
+        charactorImage.src = 'assets/charactor.png';
+        let charactorImageLoaded = false;
+        const charactorSize = 60;
+
+        // Resize canvas
+        function resizeCanvas() {
+            width = Math.min(window.innerWidth, 500);
+            height = Math.min(window.innerHeight, 1000);
+            canvas.width = width * dpr;
+            canvas.height = height * dpr;
+            canvas.style.width = `${width}px`;
+            canvas.style.height = `${height}px`;
+            ctx.scale(dpr, dpr);
+            gameContainer.style.height = `${height}px`;
+            gameContainer.style.maxHeight = 'none';
+        }
+
+        resizeCanvas();
+
+        // Function to start the game
+        function startGame() {
+            if (itemImageLoaded && charactorImageLoaded) {
+                instructionScreen.style.display = 'none';
+                gameContainer.style.display = 'flex';
+                gameOverScreen.style.display = 'none';
+                gameState = 'playing';
+                collisionGracePeriod = 1;
+                init();
+                requestAnimationFrame(gameLoop);
+                playMusic();
+            }
+        }
+
+        // Wait for images to load
+        itemImage.onload = () => {
+            itemImageLoaded = true;
+            console.log("Image loaded successfully: assets/opensealogo.png");
+        };
+        itemImage.onerror = () => {
+            console.error("Failed to load image: assets/opensealogo.png. Please check the file path and ensure the file exists.");
+            itemImageLoaded = true;
+        };
+
+        logoOpensea.onload = () => {
+            itemImageLoaded = true;
+            console.log("Image loaded successfully: assets/osbackground.png");
+        };
+        logoOpensea.onerror = () => {
+            console.error("Failed to load image: assets/osbackground.png. Please check the file path and ensure the file exists.");
+            itemImageLoaded = true;
+        };
+
+        charactorImage.onload = () => {
+            charactorImageLoaded = true;
+            console.log("charactor image loaded successfully: assets/charactor.png");
+        };
+        charactorImage.onerror = () => {
+            console.error("Failed to load charactor image: assets/charactor.png. Please check the file path and ensure the file exists.");
+            charactorImageLoaded = true;
+        };
+
+        // Handle Start button click
+        startBtn.addEventListener('click', () => {
+            startGame();
+        });
+
+        // Spike properties
+        const spikeSize = 20;
+        const maxSideSpikes = 8;
+
+        // Initialize game
+        function init() {
+            charactor.x = width / 2;
+            charactor.y = height / 2;
+            charactor.velocityY = 0;
+            charactor.velocityX = 100;
+            charactor.rotation = 0;
+            charactor.facingRight = true;
+            score = 0;
+            gameState = 'playing';
+            gameOverScreen.style.display = 'none';
+            particles = [];
+            sideSpikeCount = 2;
+            lastWallCollision = false;
+            spikeSpawnDelay = 0;
+            collisionGracePeriod = 1;
+            fallingSpikeSpawnDelay = 2;
+            maxFallingSpikes = 1; // Khởi tạo với 1 gai rơi
+            item = null;
+
+            spikes = [];
+            generateSpikes();
+            spawnItem();
+            playMusic();
+        }
+
+        // Generate spikes
+        function generateSpikes() {
+            spikes = [];
+            // Gai trên và dưới
+            for (let x = 0; x < width; x += spikeSize) {
+                spikes.push({ x, y: 0, type: 'top' });
+                spikes.push({ x, y: height - spikeSize, type: 'bottom' });
+            }
+            // Gai rơi (tạo ngẫu nhiên dựa trên maxFallingSpikes)
+            const fallingSpikeCount = Math.min(maxFallingSpikes, Math.floor(Math.random() * (maxFallingSpikes + 1))); // 0 đến maxFallingSpikes
+            for (let i = 0; i < fallingSpikeCount; i++) {
+                const x = Math.random() * (width - spikeSize);
+                spikes.push({ x, y: 0, type: 'falling', velocityY: fallingSpikeSpeed });
+            }
+            updateSideSpikes();
+        }
+
+        // Update side spikes
+        function updateSideSpikes() {
+            spikes = spikes.filter(spike => spike.type !== 'left' && spike.type !== 'right');
+            const possiblePositions = Math.floor(height / spikeSize);
+            let leftPositions = [];
+            let rightPositions = [];
+
+            for (let y = 0; y < height; y += spikeSize) {
+                const charactorY = charactor.y;
+                const distanceY = Math.abs(y + spikeSize / 2 - charactorY);
+                if (distanceY > charactor.radius + spikeSize) {
+                    leftPositions.push(y);
+                    rightPositions.push(y);
+                }
+            }
+
+            leftPositions.sort(() => Math.random() - 0.5);
+            rightPositions.sort(() => Math.random() - 0.5);
+
+            for (let i = 0; i < Math.min(sideSpikeCount, leftPositions.length); i++) {
+                spikes.push({ x: 0, y: leftPositions[i], type: 'left' });
+            }
+            for (let i = 0; i < Math.min(sideSpikeCount, rightPositions.length); i++) {
+                spikes.push({ x: width - spikeSize, y: rightPositions[i], type: 'right' });
+            }
+        }
+
+        // Spawn a new item
+        function spawnItem() {
+            let x, y, tooClose;
+            do {
+                x = Math.random() * (width - 2 * itemRadius) + itemRadius;
+                y = Math.random() * (height - 2 * itemRadius) + itemRadius;
+                tooClose = false;
+
+                for (let spike of spikes) {
+                    let spikeX, spikeY;
+                    if (spike.type === 'top') {
+                        spikeX = spike.x + spikeSize / 2;
+                        spikeY = spike.y + spikeSize / 2;
+                    } else if (spike.type === 'bottom') {
+                        spikeX = spike.x + spikeSize / 2;
+                        spikeY = spike.y + spikeSize / 2;
+                    } else if (spike.type === 'left') {
+                        spikeX = spike.x + spikeSize / 2;
+                        spikeY = spike.y + spikeSize / 2;
+                    } else if (spike.type === 'right') {
+                        spikeX = spike.x + spikeSize / 2;
+                        spikeY = spike.y + spikeSize / 2;
+                    } else if (spike.type === 'falling') {
+                        spikeX = spike.x + spikeSize / 2;
+                        spikeY = spike.y + spikeSize / 2;
+                    }
+                    const dx = x - spikeX;
+                    const dy = y - spikeY;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    if (distance < itemRadius + spikeSize) {
+                        tooClose = true;
+                        break;
+                    }
+                }
+            } while (tooClose);
+
+            item = {
+                x: x,
+                y: y,
+                radius: itemRadius
+            };
+        }
+
+        // Update game
+        function update(delta) {
+            if (gameState !== 'playing') return;
+
+            charactor.velocityY += charactor.gravity * delta;
+            charactor.y += charactor.velocityY * delta;
+            charactor.x += charactor.velocityX * delta;
+
+            let wallCollision = false;
+            if (charactor.x + charactor.radius >= width) {
+                charactor.x = width - charactor.radius;
+                charactor.velocityX = -Math.abs(charactor.velocityX);
+                charactor.facingRight = false;
+                wallCollision = true;
+            } else if (charactor.x - charactor.radius <= 0) {
+                charactor.x = charactor.radius;
+                charactor.velocityX = Math.abs(charactor.velocityX);
+                charactor.facingRight = true;
+                wallCollision = true;
+            }
+
+            if (wallCollision && !lastWallCollision) {
+                spikeSpawnDelay = spikeSpawnDelayTime;
+                sideSpikeCount = Math.min(maxSideSpikes, sideSpikeCount + 1);
+            }
+
+            if (spikeSpawnDelay > 0) {
+                spikeSpawnDelay -= delta;
+                if (spikeSpawnDelay <= 0) {
+                    updateSideSpikes();
+                    spikeSpawnDelay = 0;
+                }
+            }
+
+            lastWallCollision = wallCollision;
+
+            // Cập nhật số lượng gai rơi dựa trên điểm số
+            maxFallingSpikes = Math.min(6, 1 + Math.floor(score / 15)); // Tăng 1 gai mỗi 15 điểm, tối đa 6 gai
+
+            // Cập nhật gai rơi
+            fallingSpikeSpawnDelay -= delta;
+            if (fallingSpikeSpawnDelay <= 0) {
+                const currentFallingSpikes = spikes.filter(spike => spike.type === 'falling').length;
+                if (currentFallingSpikes < maxFallingSpikes) {
+                    const x = Math.random() * (width - spikeSize);
+                    spikes.push({ x, y: 0, type: 'falling', velocityY: fallingSpikeSpeed });
+                }
+                fallingSpikeSpawnDelay = Math.random() * 2 + 1; // Tạo lại sau 1-3 giây
+            }
+
+            spikes.forEach(spike => {
+                if (spike.type === 'falling') {
+                    spike.y += spike.velocityY * delta;
+                    // Xóa gai rơi khi chạm đáy
+                    if (spike.y > height) {
+                        spike.y = 0;
+                        spike.x = Math.random() * (width - spikeSize);
+                    }
+                }
+            });
+
+            charactor.y = Math.max(charactor.radius, Math.min(height - charactor.radius, charactor.y));
+            charactor.rotation = Math.atan2(charactor.velocityY, 100) * 0.5;
+
+            if (item) {
+                const dx = charactor.x - item.x;
+                const dy = charactor.y - item.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                if (distance < charactor.radius + item.radius) {
+                    score += 5;
+                    spawnItem();
+
+                    for (let i = 0; i < 10; i++) {
+                        particles.push({
+                            x: item.x,
+                            y: item.y,
+                            vx: (Math.random() - 0.5) * 100,
+                            vy: (Math.random() - 0.5) * 100,
+                            life: 0.5,
+                            alpha: 1
+                        });
+                    }
+                }
+            }
+
+            particles = particles.filter(p => p.life > 0);
+            particles.forEach(p => {
+                p.x += p.vx * delta;
+                p.y += p.vy * delta;
+                p.life -= delta;
+                p.alpha = p.life / 0.5;
+            });
+
+            // Giảm thời gian miễn nhiễm
+            if (collisionGracePeriod > 0) {
+                collisionGracePeriod -= delta;
+                return;
+            }
+
+            // Kiểm tra va chạm
+            if (checkCollision()) {
+                console.log("Collision detected with spike at:", charactor.x, charactor.y);
+                gameState = 'gameover';
+                gameOverScreen.style.display = 'block';
+                finalScoreText.textContent = `Final Score: ${Math.floor(score)}`;
+
+                for (let i = 0; i < 20; i++) {
+                    particles.push({
+                        x: charactor.x,
+                        y: charactor.y,
+                        vx: (Math.random() - 0.5) * 200,
+                        vy: (Math.random() - 0.5) * 200,
+                        life: 0.5,
+                        alpha: 1
+                    });
+                }
+                stopMusic();
+            }
+        }
+
+        // Check collision between charactor and spikes
+        function checkCollision() {
+            for (let spike of spikes) {
+                let spikePoints = [];
+                if (spike.type === 'top') {
+                    spikePoints = [
+                        { x: spike.x, y: spike.y },
+                        { x: spike.x + spikeSize, y: spike.y },
+                        { x: spike.x + spikeSize / 2, y: spike.y + spikeSize }
+                    ];
+                } else if (spike.type === 'bottom') {
+                    spikePoints = [
+                        { x: spike.x, y: spike.y + spikeSize },
+                        { x: spike.x + spikeSize, y: spike.y + spikeSize },
+                        { x: spike.x + spikeSize / 2, y: spike.y }
+                    ];
+                } else if (spike.type === 'left') {
+                    spikePoints = [
+                        { x: spike.x, y: spike.y },
+                        { x: spike.x, y: spike.y + spikeSize },
+                        { x: spike.x + spikeSize, y: spike.y + spikeSize / 2 }
+                    ];
+                } else if (spike.type === 'right') {
+                    spikePoints = [
+                        { x: spike.x + spikeSize, y: spike.y },
+                        { x: spike.x + spikeSize, y: spike.y + spikeSize },
+                        { x: spike.x, y: spike.y + spikeSize / 2 }
+                    ];
+                } else if (spike.type === 'falling') {
+                    spikePoints = [
+                        { x: spike.x, y: spike.y },
+                        { x: spike.x + spikeSize, y: spike.y },
+                        { x: spike.x + spikeSize / 2, y: spike.y + spikeSize }
+                    ];
+                }
+
+                for (let i = 0; i < spikePoints.length; i++) {
+                    const p1 = spikePoints[i];
+                    const p2 = spikePoints[(i + 1) % 3];
+                    const p3 = spikePoints[(i + 2) % 3];
+
+                    const closest = closestPointOnTriangle(charactor.x, charactor.y, p1, p2, p3);
+                    const dx = charactor.x - closest.x;
+                    const dy = charactor.y - closest.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+
+                    if (distance < charactor.radius) {
+                        console.log(`Collision with ${spike.type} spike at (${spike.x}, ${spike.y})`);
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        function closestPointOnTriangle(px, py, p1, p2, p3) {
+            let closest = { x: px, y: py };
+            let minDist = Infinity;
+
+            const edges = [
+                [p1, p2],
+                [p2, p3],
+                [p3, p1]
+            ];
+
+            for (let [a, b] of edges) {
+                const closestOnEdge = closestPointOnSegment(px, py, a.x, a.y, b.x, b.y);
+                const dx = px - closestOnEdge.x;
+                const dy = py - closestOnEdge.y;
+                const dist = dx * dx + dy * dy;
+                if (dist < minDist) {
+                    minDist = dist;
+                    closest = closestOnEdge;
+                }
+            }
+
+            return closest;
+        }
+
+        function closestPointOnSegment(px, py, ax, ay, bx, by) {
+            const abx = bx - ax;
+            const aby = by - ay;
+            const apx = px - ax;
+            const apy = py - ay;
+
+            const abLen = abx * abx + aby * aby;
+            let t = (apx * abx + apy * aby) / abLen;
+            t = Math.max(0, Math.min(1, t));
+
+            return {
+                x: ax + t * abx,
+                y: ay + t * aby
+            };
+        }
+
+        // Draw game
+        function draw() {
+            ctx.clearRect(0, 0, width, height);
+
+            // Draw spikes
+            ctx.fillStyle = '#ff4444';
+            for (let spike of spikes) {
+                ctx.beginPath();
+                if (spike.type === 'top') {
+                    ctx.moveTo(spike.x, spike.y);
+                    ctx.lineTo(spike.x + spikeSize, spike.y);
+                    ctx.lineTo(spike.x + spikeSize / 2, spike.y + spikeSize);
+                } else if (spike.type === 'bottom') {
+                    ctx.moveTo(spike.x, spike.y + spikeSize);
+                    ctx.lineTo(spike.x + spikeSize, spike.y + spikeSize);
+                    ctx.lineTo(spike.x + spikeSize / 2, spike.y);
+                } else if (spike.type === 'left') {
+                    ctx.moveTo(spike.x, spike.y);
+                    ctx.lineTo(spike.x, spike.y + spikeSize);
+                    ctx.lineTo(spike.x + spikeSize, spike.y + spikeSize / 2);
+                } else if (spike.type === 'right') {
+                    ctx.moveTo(spike.x + spikeSize, spike.y);
+                    ctx.lineTo(spike.x + spikeSize, spike.y + spikeSize);
+                    ctx.lineTo(spike.x, spike.y + spikeSize / 2);
+                } else if (spike.type === 'falling') {
+                    // Gai rơi hình tam giác hướng xuống
+                    ctx.moveTo(spike.x, spike.y);
+                    ctx.lineTo(spike.x + spikeSize, spike.y);
+                    ctx.lineTo(spike.x + spikeSize / 2, spike.y + spikeSize);
+                }
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            // Draw item using image
+            if (item && itemImageLoaded) {
+                ctx.drawImage(
+                    itemImage,
+                    item.x - itemSize / 2,
+                    item.y - itemSize / 2,
+                    itemSize,
+                    itemSize
+                );
+            }
+
+            // Draw logo Opensea
+            if (itemImageLoaded) {
+                const imageWidth = 100;
+                const imageHeight = 50;
+                const centerX = (width - imageWidth) / 2;
+                const topY = 10;
+                ctx.drawImage(logoOpensea, centerX, topY, imageWidth, imageHeight);
+            }
+
+            // Draw charactor using charactor.png
+            ctx.save();
+            ctx.translate(charactor.x, charactor.y);
+            ctx.rotate(charactor.rotation);
+            if (charactorImageLoaded) {
+                if (!charactor.facingRight) {
+                    ctx.scale(-1, 1);
+                }
+                ctx.drawImage(
+                    charactorImage,
+                    -charactorSize / 2,
+                    -charactorSize / 2,
+                    charactorSize,
+                    charactorSize
+                );
+            } else {
+                ctx.fillStyle = '#00ff00';
+                ctx.beginPath();
+                ctx.arc(0, 0, charactor.radius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+
+            // Draw particles
+            particles.forEach(p => {
+                ctx.fillStyle = `rgba(255, 0, 0, ${p.alpha})`;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Draw UI
+            ui.textContent = `Score: ${Math.floor(score)}`;
+        }
+
+        // Handle input
+        let isFlying = false;
+        function handleFlyStart() {
+            if (gameState === 'playing') {
+                isFlying = true;
+                charactor.velocityY = charactor.lift;
+            }
+        }
+
+        function handleFlyEnd() {
+            isFlying = false;
+        }
+
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            handleFlyStart();
+            playMusic();
+        });
+
+        canvas.addEventListener('touchend', handleFlyEnd);
+
+        canvas.addEventListener('mousedown', (e) => {
+            handleFlyStart();
+            playMusic();
+        });
+        canvas.addEventListener('mouseup', handleFlyEnd);
+
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' || e.code === 'ArrowUp') {
+                handleFlyStart();
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            if (e.code === 'Space' || e.code === 'ArrowUp') {
+                handleFlyEnd();
+            }
+        });
+
+        restartBtn.addEventListener('click', () => {
+            init();
+        });
+
+        window.addEventListener('resize', () => {
+            resizeCanvas();
+            init();
+        });
+
+        // Game loop
+        let lastTime = performance.now();
+        function gameLoop(time) {
+            const delta = (time - lastTime) / 1000;
+            lastTime = time;
+
+            update(delta);
+            draw();
+
+            requestAnimationFrame(gameLoop);
+        }
+    </script>
+</body>
+</html>
